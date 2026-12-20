@@ -1,0 +1,32 @@
+{
+  "name": "tally",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Spend management & programmable virtual cards for AI agents on Stellar. Give your agent a budget, not your card. Pays in USDC or XLM on Stellar in ~5 seconds.",
+  "scripts": {
+    "dev": "pnpm -r --parallel --filter @tally/api --filter @tally/web --filter @tally/depot dev",
+    "dev:api": "pnpm --filter @tally/api dev",
+    "dev:web": "pnpm --filter @tally/web dev",
+    "dev:depot": "pnpm --filter @tally/depot dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "seed": "tsx scripts/seed.ts",
+    "smoke": "tsx scripts/pollar-smoke.ts",
+    "stellar:check": "tsx scripts/stellar-check.ts",
+    "x402:rails": "tsx scripts/x402-rails.ts",
+    "contract:test": "cargo test --manifest-path stellar/Cargo.toml",
+    "contract:build": "cd stellar && stellar contract build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.0"
+  },
+  "packageManager": "pnpm@11.18.0",
+  "engines": {
+    "node": ">=22"
+  }
+}

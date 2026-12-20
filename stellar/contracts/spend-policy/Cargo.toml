@@ -1,0 +1,15 @@
+[package]
+name = "tally-spend-policy"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Soroban smart contract for Tally programmable AI agent spend cards and verifiable receipts"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }

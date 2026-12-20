@@ -1,0 +1,95 @@
+# Render Blueprint — Tally
+#
+# One Docker web service, one origin, one persistent disk. The image runs the
+# API, web, depot, and Caddy together. A disk forces one instance and disables
+# zero-downtime deploys; that is intentional because SQLite and the in-process
+# SSE signer bus cannot scale horizontally anyway.
+#
+# After the first deploy, set the public URL on the service and fill the
+# `sync: false` secrets in the Render dashboard. Then add that origin to Pollar.
+
+services:
+  - type: web
+    name: tally
+    runtime: docker
+    plan: 1c-2g
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    disk:
+      name: tally-data
+      mountPath: /data
+      sizeGB: 5
+    envVars:
+      - key: NODE_ENV
+        value: production
+
+      # The container proxies everything through Caddy on 8080. The API must
+      # bind 4000, not Render's PORT.
+      - key: PORT
+        value: "8080"
+      - key: API_PORT
+        value: "4000"
+      - key: API_BASE_URL
+        value: http://127.0.0.1:4000
+      - key: TALLY_DATA_DIR
+        value: /data
+      - key: DATABASE_PATH
+        value: /data/tally.db
+
+      # Stellar testnet rail.
+      - key: NEXT_PUBLIC_POLLAR_CHAIN
+        value: STELLAR
+      - key: NEXT_PUBLIC_SETTLEMENT_ASSET
+        value: USDC
+      - key: NEXT_PUBLIC_STELLAR_USDC_ISSUER
+        value: GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
+      - key: NEXT_PUBLIC_DEPOT_URL
+        value: /depot
+      - key: STELLAR_HORIZON_URL
+        value: https://horizon-testnet.stellar.org
+      - key: STELLAR_SOROBAN_RPC_URL
+        value: https://soroban-testnet.stellar.org
+
+      # Hosted x402 facilitators. Tally asks each one what it supports and
+      # forwards signed payloads; it does not verify or settle x402 itself.
+      - key: X402_RAILS
+        value: x402-org,payai
+      - key: X402_FACILITATOR_URL
+        sync: false
+
+      # Demo behaviour.
+      - key: TALLY_SIGNER_MODE
+        value: browser
+      - key: TALLY_DEMO_MODE
+        value: "1"
+      - key: TALLY_ENABLE_DEPOT
+        value: "1"
+      - key: TALLY_VERIFY_ONCHAIN
+        value: "1"
+      - key: SEED_DEMO_USER
+        value: "1"
+
+      # Filled in the dashboard after the service gets its URL.
+      - key: TALLY_PUBLIC_URL
+        sync: false
+      - key: WEB_ORIGIN
+        sync: false
+      - key: DEPOT_ORIGIN
+        sync: false
+
+      # Secrets and public build-time key.
+      - key: NEXT_PUBLIC_POLLAR_PUBLISHABLE_KEY
+        sync: false
+      - key: POLLAR_SECRET_KEY
+        sync: false
+      - key: POLLAR_APPLICATION_ID
+        sync: false
+      - key: STELLAR_MERCHANT_ADDRESS
+        sync: false
+      - key: STELLAR_SPEND_POLICY_CONTRACT_ID
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true

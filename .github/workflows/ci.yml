@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  typescript:
+    name: TypeScript — Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.18.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck workspace
+        run: pnpm -r typecheck
+
+      - name: Run unit & integration tests
+        run: pnpm -r test
+
+      - name: Build web & depot apps
+        run: |
+          pnpm --filter @tally/web build
+          pnpm --filter @tally/depot build
+
+  soroban:
+    name: Soroban — Contract Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32v1-none
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: stellar
+
+      - name: Run Soroban unit tests
+        run: cargo test --manifest-path stellar/Cargo.toml
+
+      - name: Build Soroban contract WASM
+        run: cargo build --manifest-path stellar/Cargo.toml --target wasm32v1-none --release
