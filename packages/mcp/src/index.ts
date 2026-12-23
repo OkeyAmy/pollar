@@ -34,8 +34,8 @@ interface ToolResult {
   isError?: boolean;
 }
 
-const SERVER_NAME = "tab";
-const SERVER_VERSION = "0.1.0";
+export const SERVER_NAME = "tab";
+export const SERVER_VERSION = "0.1.0";
 
 /** A human sentence plus the machine-readable payload. */
 function reply(sentence: string, data: unknown): ToolResult {
