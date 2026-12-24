@@ -12,6 +12,7 @@ import {
   remainingBudget,
   toUnits,
   type Agent,
+  type Asset,
   type Card,
   type Money,
   type PolicyCheck,
@@ -24,6 +25,8 @@ export interface PolicyInput {
   agent: Agent;
   merchantId: string;
   amount: Money;
+  /** Requested settlement asset; defaults to `card.asset` when omitted. */
+  asset?: Asset;
   /**
    * Settled + reserved in the rolling 24h window (caller supplies). Preferred:
    * reservations count against the daily cap, so two concurrent charges cannot
@@ -129,6 +132,17 @@ export function evaluateCharge(input: PolicyInput): PolicyDecision {
   // 4. Merchant allowlist.
   if (!add("MERCHANT_NOT_ALLOWED", card.merchants.includes(merchantId), merchantId)) {
     return fail("MERCHANT_NOT_ALLOWED", `This card cannot pay ${merchantId}.`);
+  }
+
+  // 5. Per-card asset restriction (USDC vs XLM vs ANY).
+  const requestedAsset = input.asset ?? card.asset;
+  const allowedAsset = card.allowedAsset ?? "ANY";
+  const assetAllowed = allowedAsset === "ANY" || allowedAsset === requestedAsset;
+  if (!add("ASSET_MISMATCH", assetAllowed, `${requestedAsset} (allowed: ${allowedAsset})`)) {
+    return fail(
+      "ASSET_MISMATCH",
+      `This card is restricted to ${allowedAsset} charges (requested ${requestedAsset}).`,
+    );
   }
 
   // 5. Per-charge cap.

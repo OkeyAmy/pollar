@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS cards (
   status             TEXT NOT NULL DEFAULT 'ACTIVE',
   chain              TEXT NOT NULL DEFAULT 'STELLAR',
   asset              TEXT NOT NULL DEFAULT 'USDC',
+  allowed_asset      TEXT NOT NULL DEFAULT 'ANY',
   budget_total       TEXT NOT NULL,
   budget_spent       TEXT NOT NULL DEFAULT '0',
   budget_reserved    TEXT NOT NULL DEFAULT '0',

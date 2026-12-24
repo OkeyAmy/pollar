@@ -29,6 +29,7 @@ function card(over: Partial<Card> = {}): Card {
     status: "ACTIVE",
     chain: "STELLAR",
     asset: "USDC",
+    allowedAsset: "ANY",
     budget: { total: "25", spent: "0", reserved: "0" },
     limits: { perCharge: "5", daily: "10", autoApproveUnder: "3" },
     merchants: ["mch_exa"],

@@ -9,6 +9,7 @@ import { fromUnits, maskCardNumber, toUnits } from "@tally/shared";
 import type {
   Agent,
   AgentStatus,
+  AllowedAsset,
   Card,
   CardStatus,
   CardToken,
@@ -67,6 +68,7 @@ const mapCard = (r: Row): Card => ({
   status: r.status as CardStatus,
   chain: r.chain,
   asset: r.asset,
+  allowedAsset: (r.allowed_asset ?? "ANY") as AllowedAsset,
   budget: { total: r.budget_total, spent: r.budget_spent, reserved: r.budget_reserved },
   limits: { perCharge: r.per_charge, daily: r.daily, autoApproveUnder: r.auto_approve_under },
   merchants: j<string[]>(r.merchants_json, []),
@@ -256,6 +258,7 @@ export class Repo {
     maskedNumber: string;
     chain: string;
     asset: string;
+    allowedAsset?: AllowedAsset;
     budgetTotal: string;
     perCharge: string;
     daily: string;
@@ -264,9 +267,9 @@ export class Repo {
     expiresAt: string;
     createdAt: string;
   }): Card {
-    this.db.prepare(`INSERT INTO cards (id, owner_id, agent_id, label, status, chain, asset, budget_total, budget_spent, budget_reserved, per_charge, daily, auto_approve_under, merchants_json, expires_at, created_at, updated_at)
-      VALUES (@id, @ownerId, @agentId, @label, 'ACTIVE', @chain, @asset, @budgetTotal, '0', '0', @perCharge, @daily, @autoApproveUnder, @merchantsJson, @expiresAt, @createdAt, @createdAt)`)
-      .run({ ...input, merchantsJson: JSON.stringify(input.merchants) });
+    this.db.prepare(`INSERT INTO cards (id, owner_id, agent_id, label, status, chain, asset, allowed_asset, budget_total, budget_spent, budget_reserved, per_charge, daily, auto_approve_under, merchants_json, expires_at, created_at, updated_at)
+      VALUES (@id, @ownerId, @agentId, @label, 'ACTIVE', @chain, @asset, @allowedAsset, @budgetTotal, '0', '0', @perCharge, @daily, @autoApproveUnder, @merchantsJson, @expiresAt, @createdAt, @createdAt)`)
+      .run({ ...input, allowedAsset: input.allowedAsset ?? "ANY", merchantsJson: JSON.stringify(input.merchants) });
     return this.getCard(input.id)!;
   }
 
@@ -284,13 +287,13 @@ export class Repo {
   }
 
   updateCard(id: string, patch: Partial<{
-    label: string; status: CardStatus; chain: Chain; asset: string; budgetTotal: string; perCharge: string; daily: string;
+    label: string; status: CardStatus; chain: Chain; asset: string; allowedAsset: AllowedAsset; budgetTotal: string; perCharge: string; daily: string;
     autoApproveUnder: string; merchants: string[]; expiresAt: string;
   }>): Card {
     const sets: string[] = [];
     const params: Record<string, unknown> = { id, updatedAt: new Date().toISOString() };
     const map: Record<string, string> = {
-      label: "label", status: "status", chain: "chain", asset: "asset", budgetTotal: "budget_total", perCharge: "per_charge",
+      label: "label", status: "status", chain: "chain", asset: "asset", allowedAsset: "allowed_asset", budgetTotal: "budget_total", perCharge: "per_charge",
       daily: "daily", autoApproveUnder: "auto_approve_under", expiresAt: "expires_at",
     };
     for (const [k, col] of Object.entries(map)) {

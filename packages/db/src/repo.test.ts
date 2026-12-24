@@ -434,3 +434,34 @@ describe("ledger", () => {
     expect(listed.data).toEqual({ amount: "2.50", merchantId: "mch_test" });
   });
 });
+
+
+describe("per-card allowedAsset persistence", () => {
+  it("defaults allowedAsset to ANY and persists USDC / XLM restrictions", () => {
+    const seeded = repo.getCard("crd_test");
+    expect(seeded?.allowedAsset).toBe("ANY");
+
+    const xlmOnly = repo.createCard({
+      id: "crd_xlm_only",
+      ownerId: "usr_test",
+      agentId: "agt_test",
+      label: "XLM Locked",
+      maskedNumber: maskCardNumber("crd_xlm_only"),
+      chain: "STELLAR",
+      asset: "XLM",
+      allowedAsset: "XLM",
+      budgetTotal: "50",
+      perCharge: "10",
+      daily: "25",
+      autoApproveUnder: "5",
+      merchants: ["mch_test"],
+      expiresAt: "2026-11-15T12:00:00.000Z",
+      createdAt: NOW,
+    });
+    expect(xlmOnly.allowedAsset).toBe("XLM");
+
+    const updated = repo.updateCard("crd_xlm_only", { allowedAsset: "USDC", asset: "USDC" });
+    expect(updated.allowedAsset).toBe("USDC");
+    expect(updated.asset).toBe("USDC");
+  });
+});

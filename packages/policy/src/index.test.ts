@@ -14,6 +14,7 @@ function card(over: Partial<Card> = {}): Card {
     status: "ACTIVE",
     chain: "STELLAR",
     asset: "USDC",
+    allowedAsset: "ANY",
     budget: { total: "25", spent: "0", reserved: "0" },
     limits: { perCharge: "5", daily: "10", autoApproveUnder: "3" },
     merchants: ["mch_exa"],
@@ -236,5 +237,35 @@ describe("validateLimits", () => {
     expect(validateLimits({ ...valid, autoApproveUnder: "0" }).ok).toBe(false);
     // blindfold: contract — money is capped at 7 decimal places.
     expect(validateLimits({ ...valid, perCharge: "5.00000001" }).ok).toBe(false);
+  });
+});
+
+
+describe("allowedAsset restriction", () => {
+  it("permits both USDC and XLM when allowedAsset is ANY", () => {
+    const anyCard = card({ allowedAsset: "ANY", asset: "USDC" });
+    expect(evaluateCharge({ ...base, card: anyCard, amount: "2", asset: "USDC" }).allowed).toBe(true);
+    expect(evaluateCharge({ ...base, card: anyCard, amount: "2", asset: "XLM" }).allowed).toBe(true);
+  });
+
+  it("denies XLM charges on a USDC-only card with ASSET_MISMATCH", () => {
+    const usdcOnly = card({ allowedAsset: "USDC", asset: "USDC" });
+    const okUsdc = evaluateCharge({ ...base, card: usdcOnly, amount: "2", asset: "USDC" });
+    expect(okUsdc.allowed).toBe(true);
+
+    const deniedXlm = evaluateCharge({ ...base, card: usdcOnly, amount: "2", asset: "XLM" });
+    expect(deniedXlm.allowed).toBe(false);
+    expect(deniedXlm.code).toBe("ASSET_MISMATCH");
+    expect(deniedXlm.checks.some((c) => c.code === "ASSET_MISMATCH" && !c.ok)).toBe(true);
+  });
+
+  it("denies USDC charges on an XLM-only card with ASSET_MISMATCH", () => {
+    const xlmOnly = card({ allowedAsset: "XLM", asset: "XLM" });
+    const okXlm = evaluateCharge({ ...base, card: xlmOnly, amount: "2", asset: "XLM" });
+    expect(okXlm.allowed).toBe(true);
+
+    const deniedUsdc = evaluateCharge({ ...base, card: xlmOnly, amount: "2", asset: "USDC" });
+    expect(deniedUsdc.allowed).toBe(false);
+    expect(deniedUsdc.code).toBe("ASSET_MISMATCH");
   });
 });
