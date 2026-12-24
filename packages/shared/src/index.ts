@@ -23,6 +23,10 @@ export type Chain = z.infer<typeof ChainSchema>;
 export const AssetSchema = z.enum(["USDC", "XLM"]);
 export type Asset = z.infer<typeof AssetSchema>;
 
+/** Per-card asset restriction ("ANY" permits both USDC and XLM). */
+export const AllowedAssetSchema = z.enum(["USDC", "XLM", "ANY"]);
+export type AllowedAsset = z.infer<typeof AllowedAssetSchema>;
+
 export const IsoDateSchema = z.string().datetime({ offset: true });
 export type IsoDate = z.infer<typeof IsoDateSchema>;
 
@@ -290,6 +294,7 @@ export const CardSchema = z.object({
   status: CardStatusSchema,
   chain: ChainSchema,
   asset: AssetSchema,
+  allowedAsset: AllowedAssetSchema.default("ANY"),
   budget: BudgetSchema,
   limits: SpendingLimitsSchema,
   /** Merchant ids this card may pay. Empty = all merchants (discouraged). */
@@ -446,8 +451,9 @@ export const CreateCardSchema = z.object({
   merchants: z.array(z.string()).min(1),
   expiresInHours: z.number().int().min(1).max(24 * 30).default(24),
   chain: ChainSchema.default("STELLAR"),
+  allowedAsset: AllowedAssetSchema.default("ANY"),
 });
-export type CreateCardInput = z.infer<typeof CreateCardSchema>;
+export type CreateCardInput = z.input<typeof CreateCardSchema>;
 
 export const UpdateCardSchema = z.object({
   label: z.string().min(2).max(40).optional(),
@@ -457,6 +463,7 @@ export const UpdateCardSchema = z.object({
   autoApproveUnder: MoneySchema.optional(),
   merchants: z.array(z.string()).optional(),
   expiresAt: IsoDateSchema.optional(),
+  allowedAsset: AllowedAssetSchema.optional(),
 });
 export type UpdateCardInput = z.infer<typeof UpdateCardSchema>;
 
@@ -465,6 +472,7 @@ export const TokenRequestSchema = z.object({
   cardId: z.string(),
   merchantId: z.string(),
   amount: MoneySchema,
+  asset: AssetSchema.optional(),
   description: z.string().max(120).optional(),
 });
 export type TokenRequest = z.infer<typeof TokenRequestSchema>;
@@ -474,6 +482,7 @@ export const ChargeRequestSchema = z.object({
   token: z.string(),
   merchantId: z.string(),
   amount: MoneySchema,
+  asset: AssetSchema.optional(),
   description: z.string().max(120),
   idempotencyKey: z.string().max(120).optional(),
 });
@@ -485,6 +494,7 @@ export const PurchaseRequestSchema = z.object({
   merchantId: z.string(),
   sku: z.string(),
   amount: MoneySchema,
+  asset: AssetSchema.optional(),
   description: z.string().max(120).optional(),
 });
 export type PurchaseRequest = z.infer<typeof PurchaseRequestSchema>;

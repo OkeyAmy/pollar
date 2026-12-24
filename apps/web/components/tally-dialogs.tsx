@@ -1,6 +1,6 @@
 "use client";
 
-import { MoneySchema, cmpMoney } from "@tally/shared";
+import { MoneySchema, cmpMoney, type AllowedAsset } from "@tally/shared";
 import { usePollar } from "@pollar/react";
 import { useEffect, useState } from "react";
 import { useTally } from "@/components/tally-store";
@@ -220,6 +220,7 @@ export function IssueCardDialog({
   const [approval, setApproval] = useState("3");
   const [selectedMerchants, setSelectedMerchants] = useState<string[]>([]);
   const [expiryHours, setExpiryHours] = useState(24);
+  const [allowedAsset, setAllowedAsset] = useState<AllowedAsset>("ANY");
   const chain = "STELLAR" as const;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
@@ -241,6 +242,7 @@ export function IssueCardDialog({
     setAgentId(defaultAgentId ?? agents[0]?.id ?? "");
     setLabel(agents[0] ? `${agents[0].name} card` : "");
     setSelectedMerchants(merchants.slice(0, 2).map((merchant) => merchant.id));
+    setAllowedAsset("ANY");
     setHydrated(true);
   }, [open, hydrated, defaultAgentId, agents, merchants]);
 
@@ -292,6 +294,7 @@ export function IssueCardDialog({
         merchants: selectedMerchants,
         expiresInHours: expiryHours,
         chain,
+        allowedAsset,
       });
       onClose();
     } catch (err) {
@@ -500,14 +503,35 @@ export function IssueCardDialog({
               )}
             </div>
 
-            <div className="field">
-              <label>Settlement chain</label>
-              <span className="chip chip-ok">Stellar testnet</span>
-              <span className="field-hint">
-                {stellarEnabled
-                  ? "Settles in ~5 seconds on Stellar. The wallet needs testnet USDC (and a USDC trustline)."
-                  : "Stellar is not enabled on this Pollar app yet. Enable Stellar under Wallets → Settings → Enabled chains, then reload. The card can still be created, but no Stellar wallet can sign until then."}
-              </span>
+            <div className="grid-2">
+              <div className="field">
+                <label htmlFor="tab-allowed-asset">Allowed asset</label>
+                <div className="select-wrap">
+                  <select
+                    id="tab-allowed-asset"
+                    className="select"
+                    style={{ fontFamily: "var(--fS)" }}
+                    value={allowedAsset}
+                    onChange={(event) => setAllowedAsset(event.target.value as AllowedAsset)}
+                  >
+                    <option value="ANY">Any Stellar asset (USDC or XLM)</option>
+                    <option value="USDC">USDC only (Circle USDC)</option>
+                    <option value="XLM">XLM only (native XLM)</option>
+                  </select>
+                </div>
+                <span className="field-hint">
+                  Locks which Stellar asset this card permits at policy evaluation.
+                </span>
+              </div>
+              <div className="field">
+                <label>Settlement chain</label>
+                <span className="chip chip-ok">Stellar testnet</span>
+                <span className="field-hint">
+                  {stellarEnabled
+                    ? "Settles in ~5 seconds on Stellar. The wallet needs testnet USDC or XLM."
+                    : "Stellar is not enabled on this Pollar app yet. Enable Stellar under Wallets → Settings → Enabled chains, then reload."}
+                </span>
+              </div>
             </div>
 
             {error ? (
@@ -531,7 +555,8 @@ export function IssueCardDialog({
                 maskedNumber: "4021 •••• •••• ••••",
                 status: "ACTIVE",
                 chain,
-                asset: "USDC",
+                asset: allowedAsset === "XLM" ? "XLM" : "USDC",
+                allowedAsset,
                 budget: {
                   total: MoneySchema.safeParse(budget).success ? budget : "0",
                   spent: "0",

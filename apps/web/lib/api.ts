@@ -7,6 +7,7 @@
  */
 import type {
   Agent,
+  AllowedAsset,
   Card,
   Charge,
   HealthResponse,
@@ -302,6 +303,7 @@ export interface CreateCardInput {
   merchants: string[];
   expiresInHours: number;
   chain: "STELLAR";
+  allowedAsset?: AllowedAsset;
 }
 
 export async function createCard(input: CreateCardInput): Promise<Card> {

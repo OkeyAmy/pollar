@@ -1796,3 +1796,78 @@ describe("on-chain verification", () => {
     expect(events.some((event) => event.type === "CHARGE_FAILED")).toBe(true);
   });
 });
+
+
+describe("per-card allowedAsset restriction", () => {
+  it("creates USDC-only and XLM-only cards, rejects invalid allowedAsset, and blocks mismatched assets", async () => {
+    const h = await boot({ fakes: { x402: () => challengeResponse({ asset: "USDC" }) } });
+
+    const invalidRes = await request(h.app, "/cards", {
+      cookie: h.cookie,
+      csrf: h.csrf,
+      body: {
+        agentId: h.agent.id,
+        label: "Bad Asset",
+        budget: "10",
+        perCharge: "5",
+        daily: "10",
+        autoApproveUnder: "2",
+        merchants: ["mch_exa"],
+        allowedAsset: "BTC",
+      },
+    });
+    expect(invalidRes.status).toBe(400);
+
+    const xlmRes = await request(h.app, "/cards", {
+      cookie: h.cookie,
+      csrf: h.csrf,
+      body: {
+        agentId: h.agent.id,
+        label: "XLM Locked Card",
+        budget: "10",
+        perCharge: "5",
+        daily: "10",
+        autoApproveUnder: "2",
+        merchants: ["mch_exa", "mch_x402"],
+        allowedAsset: "XLM",
+      },
+    });
+    expect(xlmRes.status).toBe(201);
+    const xlmCard = ((await xlmRes.json()) as any).card as Card;
+    expect(xlmCard.allowedAsset).toBe("XLM");
+    expect(xlmCard.asset).toBe("XLM");
+
+    const deniedUsdcToken = await request(h.app, "/tokens", {
+      token: h.apiKey,
+      body: {
+        cardId: xlmCard.id,
+        merchantId: "mch_exa",
+        amount: "1.00",
+        asset: "USDC",
+      },
+    });
+    expect(deniedUsdcToken.status).toBe(403);
+    expect(((await deniedUsdcToken.json()) as any).error.code).toBe("ASSET_MISMATCH");
+
+    const allowedXlmToken = await request(h.app, "/tokens", {
+      token: h.apiKey,
+      body: {
+        cardId: xlmCard.id,
+        merchantId: "mch_exa",
+        amount: "1.00",
+        asset: "XLM",
+      },
+    });
+    expect(allowedXlmToken.status).toBe(201);
+
+    const deniedX402 = await request(h.app, "/x402/requests", {
+      token: h.apiKey,
+      body: {
+        cardId: xlmCard.id,
+        url: "https://nirium-agent.fly.dev/paid",
+      },
+    });
+    expect(deniedX402.status).toBe(403);
+    expect(((await deniedX402.json()) as any).error.code).toBe("ASSET_MISMATCH");
+  });
+});

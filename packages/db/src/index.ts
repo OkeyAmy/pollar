@@ -18,6 +18,10 @@ export function openDb(path = process.env.DATABASE_PATH ?? "./data/tab.db"): Db 
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   db.exec(SCHEMA);
+  const cols = db.prepare("PRAGMA table_info(cards)").all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === "allowed_asset")) {
+    db.exec("ALTER TABLE cards ADD COLUMN allowed_asset TEXT NOT NULL DEFAULT 'ANY'");
+  }
   return db;
 }
 

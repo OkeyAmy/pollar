@@ -401,8 +401,11 @@ export function createApp(options: CreateAppOptions): Hono {
     });
   };
 
-  function x402Asset(_raw: string): { asset: Asset; issuer: string | null } {
-    // Tally's x402 lane settles in Stellar USDC.
+  function x402Asset(raw: string): { asset: Asset; issuer: string | null } {
+    const normalized = raw.trim().toUpperCase();
+    if (normalized === "XLM" || normalized === "NATIVE") {
+      return { asset: "XLM", issuer: null };
+    }
     return { asset: "USDC", issuer: config.stellarUsdcIssuer };
   }
 
@@ -604,13 +607,16 @@ export function createApp(options: CreateAppOptions): Hono {
     agent: Agent;
     merchant: Merchant;
     amount: string;
+    asset?: Asset;
     description: string;
   }): IssueResult {
+    const requestedAsset = args.asset ?? args.card.asset;
     const decision = evaluateCharge({
       card: args.card,
       agent: args.agent,
       merchantId: args.merchant.id,
       amount: args.amount,
+      asset: requestedAsset,
       dailyCommitted: repo.committedSince(args.card.id, since24h()),
     });
     if (!decision.allowed) return { ok: false, decision };
@@ -649,6 +655,7 @@ export function createApp(options: CreateAppOptions): Hono {
     agent: Agent;
     merchant: Merchant;
     amount: string;
+    asset?: Asset;
     description: string;
     decision: PolicyDecision;
     idempotencyKey: string | null;
@@ -665,7 +672,7 @@ export function createApp(options: CreateAppOptions): Hono {
       ownerId: args.card.ownerId,
       merchantId: args.merchant.id,
       amount: args.amount,
-      asset: args.card.asset,
+      asset: args.asset ?? args.card.asset,
       description: args.description,
       status,
       decision: args.decision,
@@ -728,6 +735,7 @@ export function createApp(options: CreateAppOptions): Hono {
     agent: Agent;
     merchant: Merchant;
     amount: string;
+    asset?: Asset;
     description: string;
     decision: PolicyDecision;
     idempotencyKey: string | null;
@@ -762,6 +770,7 @@ export function createApp(options: CreateAppOptions): Hono {
     agent: Agent;
     merchant: Merchant;
     amount: string;
+    asset?: Asset;
     description: string;
     decision: PolicyDecision;
     idempotencyKey: string | null;
@@ -791,6 +800,7 @@ export function createApp(options: CreateAppOptions): Hono {
       merchantId: string;
       skuId: string;
       amount: string;
+      asset?: Asset;
       description?: string;
       idempotencyKey: string | null;
       /** Demo-only wording; never changes the code or the policy decision. */
@@ -836,11 +846,13 @@ export function createApp(options: CreateAppOptions): Hono {
     }
 
     const description = args.description ?? sku.name;
+    const requestedAsset = args.asset ?? card.asset;
     const issued = issueTokenFor({
       card,
       agent,
       merchant,
       amount: sku.price,
+      asset: requestedAsset,
       description,
     });
     if (!issued.ok) {
@@ -864,6 +876,7 @@ export function createApp(options: CreateAppOptions): Hono {
         agent,
         merchant,
         amount: sku.price,
+        asset: requestedAsset,
         description,
         decision: issued.decision,
         idempotencyKey: args.idempotencyKey,
@@ -1018,11 +1031,13 @@ export function createApp(options: CreateAppOptions): Hono {
       throw err;
     }
 
+    const challengeAsset = x402Asset(challenge.asset).asset;
     const decision = evaluateCharge({
       card,
       agent,
       merchantId: X402_MERCHANT_ID,
       amount: challenge.amount,
+      asset: challengeAsset,
       dailyCommitted: repo.committedSince(card.id, since24h()),
     });
     if (!decision.allowed) {
@@ -1040,6 +1055,7 @@ export function createApp(options: CreateAppOptions): Hono {
         agent,
         merchant,
         amount: challenge.amount,
+        asset: challengeAsset,
         description: safeUrl,
         decision,
         idempotencyKey: args.idempotencyKey,
@@ -1549,6 +1565,9 @@ export function createApp(options: CreateAppOptions): Hono {
     }
 
     const id = newId("card");
+    const allowedAsset = input.allowedAsset ?? "ANY";
+    const resolvedAsset: Asset =
+      allowedAsset === "ANY" ? config.settlementAsset : allowedAsset;
     const card = repo.createCard({
       id,
       ownerId: auth.user.id,
@@ -1556,7 +1575,8 @@ export function createApp(options: CreateAppOptions): Hono {
       label: input.label,
       maskedNumber: maskCardNumber(id),
       chain: input.chain,
-      asset: config.settlementAsset,
+      asset: resolvedAsset,
+      allowedAsset,
       budgetTotal: input.budget,
       perCharge: input.perCharge,
       daily: input.daily,
@@ -1576,6 +1596,7 @@ export function createApp(options: CreateAppOptions): Hono {
       summary: `Opened a ${input.budget} tab for ${agent.name}`,
       data: {
         agentId: agent.id,
+        allowedAsset,
         budget: input.budget,
         perCharge: input.perCharge,
         daily: input.daily,
@@ -1660,8 +1681,15 @@ export function createApp(options: CreateAppOptions): Hono {
       }
     }
 
+    const nextAllowedAsset = input.allowedAsset;
+    const nextAsset =
+      nextAllowedAsset && nextAllowedAsset !== "ANY"
+        ? nextAllowedAsset
+        : undefined;
     const updated = repo.updateCard(card.id, {
       label: input.label,
+      asset: nextAsset,
+      allowedAsset: nextAllowedAsset,
       budgetTotal: input.budget,
       perCharge: input.perCharge,
       daily: input.daily,
@@ -1830,6 +1858,7 @@ export function createApp(options: CreateAppOptions): Hono {
       agent: auth.agent,
       merchant,
       amount: input.amount,
+      asset: input.asset,
       description: input.description ?? `Token for ${merchant.name}`,
     });
 
@@ -1940,11 +1969,13 @@ export function createApp(options: CreateAppOptions): Hono {
       );
     }
 
+    const requestedAsset = input.asset ?? card.asset;
     const decision = evaluateCharge({
       card,
       agent,
       merchantId: merchant.id,
       amount: input.amount,
+      asset: requestedAsset,
       dailyCommitted: repo.committedSince(card.id, since24h()),
     });
     if (!decision.allowed) {
@@ -1959,6 +1990,7 @@ export function createApp(options: CreateAppOptions): Hono {
         agent,
         merchant,
         amount: input.amount,
+        asset: requestedAsset,
         description: input.description,
         decision,
         idempotencyKey,
@@ -2111,6 +2143,7 @@ export function createApp(options: CreateAppOptions): Hono {
       agent,
       merchantId: charge.merchantId,
       amount: charge.amount,
+      asset: charge.asset,
       dailyCommitted: fromUnits(
         committedAfterRelease > 0n ? committedAfterRelease : 0n,
       ),
@@ -2272,6 +2305,7 @@ export function createApp(options: CreateAppOptions): Hono {
       merchantId: input.merchantId,
       skuId: input.sku,
       amount: input.amount,
+      asset: input.asset,
       description: input.description,
       idempotencyKey,
     });

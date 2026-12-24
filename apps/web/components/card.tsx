@@ -77,7 +77,7 @@ export function PhysicalCard({
             <span>{mini ? "Agent card" : "Agent spend card"}</span>
           </div>
           <span className="card-chain">
-            {card.chain} · {card.asset}
+            {card.chain} · {card.allowedAsset === "ANY" ? "USDC/XLM" : card.allowedAsset}
           </span>
         </div>
 
