@@ -2,7 +2,7 @@
  * API integration tests. Everything runs against `openDb(":memory:")` and
  * Hono's `app.request()` — no browser, no network.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { openDb, Repo } from "@tally/db";
 import {
   receiptMemo,
@@ -19,6 +19,13 @@ import { expireStaleCharges } from "./expiry.js";
 import { createSignerBus } from "./signer-bus.js";
 import type { DnsLookup } from "./ssrf.js";
 import { createX402Store } from "./x402.js";
+import { syncSorobanSpendPolicy } from "./soroban-policy.js";
+import {
+  deriveOperatorKeypair,
+  encodeAccountEntryDataXdr,
+  encodeSpendReceiptScValXdr,
+  encodeStrKey,
+} from "./soroban-xdr.js";
 
 /* ────────────────────────────────────────────────────────────────────────────
  * Fixtures
@@ -59,6 +66,7 @@ interface Fakes {
   x402?: (url: string) => Response;
   rail?: (url: string, init?: RequestInit) => Response;
   wallets?: () => unknown;
+  sorobanRpc?: (body: Record<string, unknown>) => unknown | Response;
 }
 
 const USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
@@ -153,6 +161,13 @@ function makeFetch(fakes: Fakes): typeof fetch {
         fakes.rail?.(url, init) ??
         json(url.endsWith("/supported") ? RAIL_SUPPORTED : { isValid: true, transaction: "sig" })
       );
+    }
+
+    if (url.startsWith("http://soroban-rpc.test")) {
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      const fake = fakes.sorobanRpc?.(parsed);
+      if (fake instanceof Response) return fake;
+      return json(fake ?? { jsonrpc: "2.0", id: parsed.id ?? 1, result: {} });
     }
 
     throw new Error(`Unexpected fetch in test: ${url}`);
@@ -1794,5 +1809,224 @@ describe("on-chain verification", () => {
     const ledger = await request(h.app, "/ledger", { cookie: h.cookie });
     const events = ((await ledger.json()) as any).events as any[];
     expect(events.some((event) => event.type === "CHARGE_FAILED")).toBe(true);
+  });
+});
+
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Soroban SpendPolicyContract sync adapter (#9)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+describe("Soroban SpendPolicyContract sync adapter", () => {
+  const OPERATOR_SEED = encodeStrKey("S", Buffer.alloc(32, 0x2a));
+  const CONTRACT_ID = encodeStrKey("C", Buffer.alloc(32, 0x7b));
+
+  it("loads SOROBAN_SPEND_POLICY_CONTRACT_ID, SOROBAN_RPC_URL, and SOROBAN_OPERATOR_SECRET from env and remains a clean no-op when unset", async () => {
+    const prev = {
+      cid: process.env.SOROBAN_SPEND_POLICY_CONTRACT_ID,
+      rpc: process.env.SOROBAN_RPC_URL,
+      sec: process.env.SOROBAN_OPERATOR_SECRET,
+    };
+    try {
+      process.env.SOROBAN_SPEND_POLICY_CONTRACT_ID = CONTRACT_ID;
+      process.env.SOROBAN_RPC_URL = "http://soroban-rpc.test";
+      process.env.SOROBAN_OPERATOR_SECRET = OPERATOR_SEED;
+      const loaded = loadConfig();
+      expect(loaded.sorobanSpendPolicyContractId).toBe(CONTRACT_ID);
+      expect(loaded.sorobanRpcUrl).toBe("http://soroban-rpc.test");
+      expect(loaded.sorobanOperatorSecret).toBe(OPERATOR_SEED);
+    } finally {
+      if (prev.cid === undefined) delete process.env.SOROBAN_SPEND_POLICY_CONTRACT_ID;
+      else process.env.SOROBAN_SPEND_POLICY_CONTRACT_ID = prev.cid;
+      if (prev.rpc === undefined) delete process.env.SOROBAN_RPC_URL;
+      else process.env.SOROBAN_RPC_URL = prev.rpc;
+      if (prev.sec === undefined) delete process.env.SOROBAN_OPERATOR_SECRET;
+      else process.env.SOROBAN_OPERATOR_SECRET = prev.sec;
+    }
+
+    let rpcCalls = 0;
+    const noop = await syncSorobanSpendPolicy({
+      paymentTxHash: "e".repeat(64),
+      charge: {
+        cardId: "crd_1",
+        merchantId: "mch_exa",
+        amount: "2.50",
+        memo: "TBL:1",
+        ownerApproved: false,
+      },
+      config: loadConfig({
+        sorobanSpendPolicyContractId: null,
+        sorobanRpcUrl: null,
+        sorobanOperatorSecret: null,
+      }),
+      fetchImpl: (async () => {
+        rpcCalls += 1;
+        return json({});
+      }) as typeof fetch,
+    });
+    expect(noop).toEqual({
+      synced: false,
+      skipped: true,
+      seq: null,
+      txHash: null,
+      error: null,
+    });
+    expect(rpcCalls).toBe(0);
+  });
+
+  it("mirrors verified Horizon settlements to SpendPolicyContract via authorize_charge and records receipt seq", async () => {
+    const operator = deriveOperatorKeypair(OPERATOR_SEED);
+    const paymentHash = "ab".repeat(32);
+    const rpcMethods: string[] = [];
+    let sentTxXdr = "";
+
+    const fakes: Fakes = {
+      tx: () => ({ successful: true, created_at: new Date().toISOString() }),
+      ops: () => ({
+        _embedded: {
+          records: [
+            {
+              type: "payment",
+              to: MERCHANT_ADDRESS,
+              amount: "2.5000000",
+              asset_type: "credit_alphanum4",
+              asset_code: "USDC",
+              asset_issuer: USDC_ISSUER,
+            },
+          ],
+        },
+      }),
+      sorobanRpc: (req) => {
+        const method = String(req.method);
+        rpcMethods.push(method);
+        if (method === "getLedgerEntries") {
+          return {
+            jsonrpc: "2.0",
+            id: req.id,
+            result: { entries: [{ xdr: encodeAccountEntryDataXdr(operator.publicKey, 100n) }] },
+          };
+        }
+        if (method === "simulateTransaction") {
+          return {
+            jsonrpc: "2.0",
+            id: req.id,
+            result: {
+              transactionData: Buffer.alloc(16, 0x01).toString("base64"),
+              minResourceFee: "4200",
+              results: [{ auth: [] }],
+            },
+          };
+        }
+        if (method === "sendTransaction") {
+          sentTxXdr = String((req.params as Record<string, unknown>).transaction ?? "");
+          return { jsonrpc: "2.0", id: req.id, result: { hash: "f".repeat(64), status: "PENDING" } };
+        }
+        if (method === "getTransaction") {
+          return {
+            jsonrpc: "2.0",
+            id: req.id,
+            result: {
+              status: "SUCCESS",
+              returnValue: encodeSpendReceiptScValXdr({
+                seq: 7n,
+                cardId: "crd_1",
+                merchantId: "mch_exa",
+                amountStroops: toUnits("2.50", 7),
+                paymentTxHashHex: paymentHash,
+                memo: "TBL:1",
+                ownerApproved: false,
+              }),
+            },
+          };
+        }
+        return { jsonrpc: "2.0", id: req.id, result: {} };
+      },
+    };
+
+    const h = await boot({
+      fakes,
+      config: {
+        onchainVerify: true,
+        allowUnverifiedSettlement: false,
+        sorobanSpendPolicyContractId: CONTRACT_ID,
+        sorobanRpcUrl: "http://soroban-rpc.test",
+        sorobanOperatorSecret: OPERATOR_SEED,
+      },
+    });
+
+    const { body } = await issueToken(h, { amount: "2.50" });
+    const redeemed = await redeem(h, body.token);
+    const charge = redeemed.body.charge as Charge;
+
+    const res = await settle(h, charge.id, paymentHash);
+    expect(res.status).toBe(200);
+    const settled = (await res.json()) as any;
+    expect(settled.charge.status).toBe("SETTLED");
+    expect(settled.charge.receipt.onchainVerified).toBe(true);
+    expect(rpcMethods).toEqual([
+      "getLedgerEntries",
+      "simulateTransaction",
+      "sendTransaction",
+      "getTransaction",
+    ]);
+
+    const rawTxBytes = Buffer.from(sentTxXdr, "base64");
+    expect(rawTxBytes.includes(Buffer.from("authorize_charge", "utf8"))).toBe(true);
+    expect(rawTxBytes.includes(Buffer.from(paymentHash, "hex"))).toBe(true);
+
+    const ledgerRes = await request(h.app, "/ledger", { cookie: h.cookie });
+    const events = ((await ledgerRes.json()) as any).events as any[];
+    const settledEvt = events.find((e) => e.type === "CHARGE_SETTLED" && e.chargeId === charge.id);
+    expect(settledEvt?.data?.sorobanReceiptSeq).toBe(7);
+  });
+
+  it("preserves SQLite SETTLED state and logs structured error on transient Soroban RPC failure", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const paymentHash = "cd".repeat(32);
+      const h = await boot({
+        fakes: {
+          tx: () => ({ successful: true, created_at: new Date().toISOString() }),
+          ops: () => ({
+            _embedded: {
+              records: [
+                {
+                  type: "payment",
+                  to: MERCHANT_ADDRESS,
+                  amount: "2.5000000",
+                  asset_type: "credit_alphanum4",
+                  asset_code: "USDC",
+                  asset_issuer: USDC_ISSUER,
+                },
+              ],
+            },
+          }),
+          sorobanRpc: () => new Response("Service Unavailable", { status: 503 }),
+        },
+        config: {
+          onchainVerify: true,
+          allowUnverifiedSettlement: false,
+          sorobanSpendPolicyContractId: CONTRACT_ID,
+          sorobanRpcUrl: "http://soroban-rpc.test",
+          sorobanOperatorSecret: OPERATOR_SEED,
+        },
+      });
+
+      const { body } = await issueToken(h, { amount: "2.50" });
+      const redeemed = await redeem(h, body.token);
+      const charge = redeemed.body.charge as Charge;
+
+      const res = await settle(h, charge.id, paymentHash);
+      expect(res.status).toBe(200);
+      expect(h.repo.getCharge(charge.id)!.status).toBe("SETTLED");
+      expect(toUnits(h.repo.getCard(h.card.id)!.budget.spent)).toBe(toUnits("2.50"));
+
+      const logged = errSpy.mock.calls.map((args) => String(args[0])).join("\n");
+      expect(logged).toContain('"component":"soroban-policy"');
+      expect(logged).toContain('"event":"authorize_charge_failed"');
+      expect(logged).not.toContain(OPERATOR_SEED);
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 });

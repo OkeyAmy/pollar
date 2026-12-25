@@ -2625,11 +2625,20 @@ export function createApp(options: CreateAppOptions): Hono {
         });
       }
 
+      const expectation = expectationFor(charge, card, merchant, record);
       const verification = await verifySettlement({
         hash: input.hash,
-        expectation: expectationFor(charge, card, merchant, record),
+        expectation,
         config,
         fetchImpl,
+        policy: {
+          chargeId: charge.id,
+          cardId: card.id,
+          merchantId: merchant.id,
+          amount: expectation.amount,
+          memo: receiptMemo(charge.id),
+          ownerApproved: Boolean(charge.approvedAt),
+        },
       });
 
       const canSettleUnverified =
@@ -2669,6 +2678,14 @@ export function createApp(options: CreateAppOptions): Hono {
               explorerUrl: receipt.explorerUrl,
               onchainVerified: receipt.onchainVerified,
               settlement: receipt.settlement,
+              ...(verification.sorobanSync?.seq != null
+                ? { sorobanReceiptSeq: verification.sorobanSync.seq }
+                : {}),
+              ...(verification.sorobanSync &&
+              !verification.sorobanSync.skipped &&
+              !verification.sorobanSync.synced
+                ? { sorobanSyncError: verification.sorobanSync.error }
+                : {}),
             },
           });
           return next;

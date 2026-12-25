@@ -61,6 +61,9 @@ export interface ApiConfig {
   stellarUsdcIssuer: string;
   stellarMerchantAddress: string | null;
   stellarSpendPolicyContractId: string | null;
+  sorobanSpendPolicyContractId: string | null;
+  sorobanRpcUrl: string | null;
+  sorobanOperatorSecret: string | null;
   onchainVerify: boolean;
   /** Only ever true for tests or `TALLY_SIGNER_MODE=mock`. */
   allowUnverifiedSettlement: boolean;
@@ -134,13 +137,27 @@ export function loadConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
 
     settlementAsset,
     stellarHorizonUrl: process.env.STELLAR_HORIZON_URL || null,
-    stellarSorobanRpcUrl: process.env.STELLAR_SOROBAN_RPC_URL || null,
+    stellarSorobanRpcUrl:
+      process.env.SOROBAN_RPC_URL || process.env.STELLAR_SOROBAN_RPC_URL || null,
+    sorobanRpcUrl:
+      process.env.SOROBAN_RPC_URL || process.env.STELLAR_SOROBAN_RPC_URL || null,
     stellarUsdcIssuer:
       process.env.STELLAR_USDC_ISSUER ||
       process.env.NEXT_PUBLIC_STELLAR_USDC_ISSUER ||
       USDC_STELLAR_ISSUER_TESTNET,
     stellarMerchantAddress: process.env.STELLAR_MERCHANT_ADDRESS || null,
-    stellarSpendPolicyContractId: process.env.STELLAR_SPEND_POLICY_CONTRACT_ID || null,
+    stellarSpendPolicyContractId:
+      process.env.SOROBAN_SPEND_POLICY_CONTRACT_ID ||
+      process.env.STELLAR_SPEND_POLICY_CONTRACT_ID ||
+      null,
+    sorobanSpendPolicyContractId:
+      process.env.SOROBAN_SPEND_POLICY_CONTRACT_ID ||
+      process.env.STELLAR_SPEND_POLICY_CONTRACT_ID ||
+      null,
+    sorobanOperatorSecret:
+      process.env.SOROBAN_OPERATOR_SECRET ||
+      process.env.STELLAR_OPERATOR_SECRET ||
+      null,
     onchainVerify: rawOnchain || !allowUnverifiedSettlement,
     allowUnverifiedSettlement,
 
@@ -163,5 +180,22 @@ export function loadConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
     enableLogger: process.env.NODE_ENV !== "test",
   };
 
-  return { ...base, ...overrides };
+  const merged: ApiConfig = { ...base, ...overrides };
+  const contractId =
+    overrides.sorobanSpendPolicyContractId !== undefined
+      ? overrides.sorobanSpendPolicyContractId
+      : overrides.stellarSpendPolicyContractId !== undefined
+        ? overrides.stellarSpendPolicyContractId
+        : base.sorobanSpendPolicyContractId;
+  const rpcUrl =
+    overrides.sorobanRpcUrl !== undefined
+      ? overrides.sorobanRpcUrl
+      : overrides.stellarSorobanRpcUrl !== undefined
+        ? overrides.stellarSorobanRpcUrl
+        : base.sorobanRpcUrl;
+  merged.sorobanSpendPolicyContractId = contractId;
+  merged.stellarSpendPolicyContractId = contractId;
+  merged.sorobanRpcUrl = rpcUrl;
+  merged.stellarSorobanRpcUrl = rpcUrl;
+  return merged;
 }
