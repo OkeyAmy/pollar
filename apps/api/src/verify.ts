@@ -4,6 +4,11 @@
  */
 import { toUnits, type Asset, type Chain } from "@tally/shared";
 import type { ApiConfig } from "./env.js";
+import {
+  syncSorobanSpendPolicy,
+  type SorobanPolicyChargeInput,
+  type SorobanPolicySyncResult,
+} from "./soroban-policy.js";
 
 export type SettlementKind = "stellar-horizon" | "unverified";
 
@@ -23,6 +28,7 @@ export interface VerificationResult {
   reason: string | null;
   confirmedAt: string | null;
   detail?: unknown;
+  sorobanSync?: SorobanPolicySyncResult;
 }
 
 const CLOCK_SKEW_MS = 5 * 60_000;
@@ -203,6 +209,7 @@ export async function verifySettlement(input: {
   expectation: SettlementExpectation;
   config: ApiConfig;
   fetchImpl: typeof fetch;
+  policy?: SorobanPolicyChargeInput;
 }): Promise<VerificationResult> {
   if (!input.config.onchainVerify) {
     return {
@@ -213,10 +220,22 @@ export async function verifySettlement(input: {
     };
   }
 
-  return verifyStellar({
+  const result = await verifyStellar({
     hash: input.hash,
     expectation: input.expectation,
     config: input.config,
     fetchImpl: input.fetchImpl,
   });
+
+  if (result.verified && input.policy) {
+    const sorobanSync = await syncSorobanSpendPolicy({
+      paymentTxHash: input.hash,
+      charge: input.policy,
+      config: input.config,
+      fetchImpl: input.fetchImpl,
+    });
+    return { ...result, sorobanSync };
+  }
+
+  return result;
 }
